@@ -1,55 +1,51 @@
-from fastapi import FastAPI
+import logging
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import settings
-from app.database import Base, engine
-from app.routers import auth, doctors, clinics, appointments, payments, admin, doctor_panel
-
-# Create tables if they don't exist yet (Alembic is still the recommended
-# way to manage schema changes - see alembic/ folder - but this keeps a
-# fresh dev DB usable without running migrations first).
-Base.metadata.create_all(bind=engine)
-
-app = FastAPI(
-    title="MediBook - Doctor Appointment Booking System",
-    description="FastAPI backend for patient mobile app, doctor panel, and admin panel",
-    version="1.0.0",
-)
-
-# ---------------------------------------------------------------------------
-# CORS - required so the React Native app (Expo), the doctor panel (React),
-# and the admin panel (React) can all call this API from different origins.
-# ---------------------------------------------------------------------------
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    # In addition to the explicit list above (used for any non-localhost /
-    # production origins you add later), allow ANY http://localhost:<port>
-    # or http://127.0.0.1:<port> origin. Vite/Expo dev servers frequently
-    # pick a different port if the default one is busy (5173 -> 5174 ->
-    # 5175 ...), which otherwise causes exactly the CORS errors seen during
-    # development. This keeps local development frictionless without
-    # weakening production security (regex only matches localhost/127.0.0.1).
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-app.include_router(auth.router)
-app.include_router(doctors.router)
-app.include_router(clinics.router)
-app.include_router(appointments.router)
-app.include_router(payments.router)
-app.include_router(admin.router)
-app.include_router(doctor_panel.router)
+from app.api.router import api_router
+from app.core.config import Settings
+from app.core.errors import register_error_handlers
 
 
-@app.get("/")
-def root():
-    return {"status": "ok", "message": "MediBook API is running"}
+def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
+    settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        logging.getLogger("uvicorn.access").disabled = True
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        logging.getLogger("httpcore").setLevel(logging.WARNING)
+        async with httpx.AsyncClient(
+            timeout=settings.upstream_timeout_seconds, trust_env=False, transport=transport,
+        ) as client:
+            application.state.http_client = client
+            yield
+
+    application = FastAPI(
+        title="MediConnect AI API", version="0.2.0", lifespan=lifespan,
+        description="Clinic operations, appointment booking, and verified clinic permissions. "
+        "Use a Supabase access token with Swagger's Authorize button for protected routes.",
+    )
+    application.state.settings = settings
+    register_error_handlers(application)
+
+    @application.middleware("http")
+    async def prevent_caching(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+    application.include_router(api_router)
+    return application
 
 
-@app.get("/health")
-def health():
-    return {"status": "healthy"}
+app = create_app()

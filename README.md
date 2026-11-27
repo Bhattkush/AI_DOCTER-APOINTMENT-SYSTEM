@@ -1,136 +1,120 @@
-# MediBook — Doctor Appointment Booking System
+# MediConnect AI
 
-Full stack rebuild: FastAPI + PostgreSQL backend, React Native (Expo) patient app,
-React.js doctor panel, React.js admin panel.
+MediConnect AI is a healthcare SaaS monorepo with a role-based React website, an Expo patient app, and a shared FastAPI backend. The API integrates with Supabase Auth, PostgreSQL, and Razorpay.
 
-## Why doctors/clinics weren't showing (root causes fixed)
+## Repository layout
 
-Since no existing codebase was provided to inspect, this project was built fresh
-to the exact spec, with the two most common causes of "empty doctor list after
-patient login" deliberately engineered around:
-
-1. **Role-restricted `GET /doctors` / `GET /clinics`.** A very common bug is
-   putting an admin-only or doctor-only dependency on these endpoints. Here,
-   `GET /doctors` and `GET /clinics` only require *any authenticated user*
-   (`get_current_user`, not `require_admin`/`require_doctor`) — see
-   `backend/app/routers/doctors.py` and `backend/app/routers/clinics.py`. Any
-   logged-in patient can call them.
-2. **JWT token not attached to requests.** The mobile app's axios instance
-   (`mobile-app/src/api/api.js`) uses a request interceptor that reads the
-   token from `AsyncStorage` and attaches `Authorization: Bearer <token>` to
-   *every* request automatically, so screens never forget to send it.
-3. **Doctor not approved / not active.** `GET /doctors` only returns doctors
-   where `is_active = true` AND `approval_status = 'approved'`. The seed
-   script creates Dr. D.P. Singh already approved and active so he shows up
-   immediately.
-4. **Empty database.** `backend/app/seed.py` populates a default admin,
-   doctor (Dr. D.P. Singh / D.P. Singh Clinic), patient, specialization, and
-   Mon–Sat availability so there's always something to see.
-
-If you paste in your actual existing code later, check those same four things
-first — they cover the overwhelming majority of "list is empty" bugs.
-
-## Project structure
-
-```
-backend/         FastAPI + SQLAlchemy + PostgreSQL + Alembic (all APIs)
-mobile-app/       React Native Expo — patient app
-doctor-panel/    React.js — doctor website
-admin-panel/     React.js — admin website
-
+```text
+backend/
+  app/
+    api/              Versioned routers and Pydantic schemas
+    core/             Settings and sanitized API error handling
+    integrations/     Supabase Auth, PostgreSQL Data API, and Razorpay clients
+    main.py           FastAPI app and middleware
+  .env.example
+  requirements.txt
+  tests/              HTTP tests with simulated provider responses
+frontend/
+  src/                React and TypeScript dashboards, API client, and styles
+  .env.example
+  package.json
+  vite.config.js
+mobile/
+  App.js              React Native patient starter screen
+  index.js            Expo entry point
+  app.json           Expo app configuration
+  .env.example
+  package.json
+supabase/
+  migrations/         Schema, row-level policies, booking and payment functions
+  seed.sql            Synthetic development fixtures
+  README.md           SQL Editor setup and database access rules
 ```
 
-## Quick start (backend)
+## Architecture
 
-```bash
+| Component | Responsibility |
+| --- | --- |
+| React + Vite + Tailwind | Browser workspace for Super Admins, Clinic Admins, and Doctors |
+| Expo + React Native | Patient experience on Android and iOS |
+| FastAPI | Versioned API, clinic and role authorization, and server-side workflows |
+| Supabase Auth + PostgreSQL | User identities, clinic-scoped data, and row-level access policies. Booking and payment activation have separate database entry points. |
+| Razorpay | Payment order creation and signed webhook processing through the API |
+| AI services | Voice appointment requests and medical document summaries handled through backend integrations |
+
+Clients send Supabase access tokens to FastAPI for authenticated operations. The backend passes the user's session to PostgreSQL through Supabase's Data API, so row-level security governs reads and writes. Keep secret credentials in the backend environment. `VITE_` and `EXPO_PUBLIC_` values are embedded in client bundles. [Supabase API key guidance](https://supabase.com/docs/guides/getting-started/api-keys)
+
+See [database setup](supabase/README.md) for the migration order, SQL Editor instructions, and development fixtures.
+
+## Run locally
+
+Use Python 3.11 or later. For both JavaScript apps, use Node.js 22.13+ on the Node 22 line or Node.js 24.3+ on the Node 24 line. Each JavaScript app manages its own npm dependencies. The commands below use PowerShell and start from the repository root in separate terminals. [Vite requirements](https://vite.dev/guide/) · [Expo SDK 58 release notes](https://expo.dev/changelog/sdk-58)
+
+### FastAPI backend
+
+```powershell
 cd backend
-cp .env.example .env          # edit DATABASE_URL if needed
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-# Option A: run migrations
-alembic revision --autogenerate -m "init"
-alembic upgrade head
-
-# Option B (simplest for local dev): let the app create tables itself
-python -m app.seed             # creates tables + seeds default data
-uvicorn app.main:app --reload  # http://localhost:8000
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+Apply any pending [Supabase migrations](supabase/README.md#apply-the-migrations-in-supabase-sql-editor), including the fourth migration for backend workflows and the fifth for scoped portal directories. In `backend/.env`, set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Add `SUPABASE_SECRET_KEY`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` to test payment endpoints. Use Razorpay Test Mode during development.
 
-API docs: http://localhost:8000/docs
-
-### Default logins (seeded)
-
-| Role    | Email                 | Password   |
-|---------|------------------------|-----------|
-| Admin   | admin@medibook.com     | admin123  |
-| Doctor  | doctor@medibook.com    | doctor123 |
-| Patient | patient@medibook.com   | patient123|
-
-## Quick start (doctor panel)
-
-```bash
-cd doctor-panel
-cp .env.example .env      # VITE_API_URL=http://localhost:8000
-npm install
-npm run dev                # http://localhost:5174
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --no-access-log
 ```
 
-## Quick start (admin panel)
+From a separate terminal, check the process is running.
 
-```bash
-cd admin-panel
-cp .env.example .env      # VITE_API_URL=http://localhost:8000
-npm install
-npm run dev                # http://localhost:5175
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health
 ```
 
-## Quick start (patient mobile app)
+Open [Swagger UI](http://127.0.0.1:8000/docs). Use `POST /api/v1/auth/login` with a development Supabase Auth account, then enter the returned `access_token` under **Authorize**. A new patient can register through `POST /api/v1/auth/register`, complete any required email confirmation, sign in, and then call `PUT /api/v1/patients/me`. Staff accounts and clinic memberships are provisioned separately by a trusted administrator. The health endpoint can run with blank credentials. Set `CORS_ORIGINS` to a JSON array if your browser origin changes.
 
-```bash
-cd mobile-app
-npm install
-npx expo start
+List endpoints accept `limit` (default `20`, maximum `100`) and `offset`. They return `items`, `limit`, `offset`, and `has_more`. Use Swagger for resource-specific filters. Errors follow `{"error":{"code":"...","message":"..."}}`. The app sends `Cache-Control: no-store` and suppresses access logs and upstream diagnostics. Keep request-body and credential logging disabled in any reverse proxy or monitoring agent.
+
+**Booking and payments.** Create a checkout with `POST /api/v1/payments/orders`, providing the clinic UUID and a client-generated `checkout_request_id` UUID. Reuse that UUID to retry the same purchase. A pending order does not grant access. The server verifies checkout proof at `/api/v1/payments/verify` or a signed `payment.captured` webhook at `/api/v1/payments/webhook` and independently checks capture through the Razorpay API. Only then can PostgreSQL issue the ₹100, 15-day clinic permission. Book with `POST /api/v1/appointments` using offset-aware times and a schedule UUID. An inactive or missing clinic permission returns `403`, and an overlapping booking returns `409`. An authorized participant or clinic admin can cancel an upcoming appointment. Refund and dispute handling are outside this API workflow. [Razorpay payment verification](https://razorpay.com/docs/api/payments/fetch-with-id/) · [Webhook signing](https://razorpay.com/docs/webhooks/validate-test/)
+
+Run the backend HTTP tests from `backend/`.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Open in Expo Go on your phone, or press `w` for web / `a` for Android emulator.
+The tests use simulated provider responses. The [database tests](supabase/README.md#seed-development-data) exercise PostgreSQL policies and workflows with disposable development data.
 
-**Important:** edit `mobile-app/src/api/api.js` and set `DEV_API_URL` to your
-computer's LAN IP (e.g. `http://192.168.1.5:8000`) if testing on a physical
-phone — `localhost` only resolves correctly for the iOS simulator, and
-Android emulators need `http://10.0.2.2:8000`.
+### React clinic portal
 
-## Booking flow (pay-then-book, as required)
+```powershell
+cd frontend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm ci
+npm run dev
+```
 
-1. Patient picks a doctor, date, and time slot (`GET /doctors/{id}/slots`).
-2. `POST /payments/create` — creates a `pending` Payment row for that
-   doctor/date/slot. No appointment exists yet.
-3. `POST /payments/success` — dummy payment gateway, always succeeds on
-   button click, marks the Payment `success`.
-4. `POST /appointments/book-after-payment` — only creates the Appointment
-   row if the linked Payment is `success`; re-checks the slot is still free
-   (race-condition guard) before inserting.
-5. The `appointments` table has a unique constraint on
-   `(doctor_id, appointment_date, appointment_time)` so the same slot can
-   never be double-booked at the database level, on top of the application
-   checks.
+Start FastAPI, open `http://localhost:5173`, and sign in with a Supabase staff account that has the appropriate application role and, for clinic staff, an active membership. To set up your first account in a hosted development project, follow the [hosted login instructions](supabase/README.md#create-a-hosted-development-login). The [development seed](supabase/README.md#seed-development-data) uses separate test fixtures. `VITE_API_URL` in `frontend/.env` points to the FastAPI origin. Supabase credentials belong in `backend/.env`.
 
-## Notes
+Super Admins can create clinics in **Clinic settings**, then open **Staff management** to create Doctor, Clinic Staff, or Clinic Admin logins. Supply the staff member's email, mobile number, and initial password. Share the credentials privately from the creation dialog. Clinic Staff can coordinate bookings and see patient directory entries for their assigned clinic. Doctors and staff use the shared web sign-in and can edit their own profile in **Account settings**. The [database and staff email guide](supabase/README.md#staff-email-setup) covers migrations, optional doctor self-registration, and password recovery.
 
-- All money amounts are in ₹ (INR), fee defaults to ₹100 per the spec.
-- Payment integration is a dummy/fake flow as requested — no real gateway.
-  It's a genuine two-step flow (`/payments/create` → `/payments/success` →
-  `/appointments/book-after-payment`), just without a real payment provider
-  behind it, so swapping in Razorpay/Stripe later only touches the
-  `payments` router, nothing else.
-- **CORS is dev-friendly by default**: the backend allows any
-  `http://localhost:<port>` or `http://127.0.0.1:<port>` origin
-  automatically (see `allow_origin_regex` in `app/main.py`), so it doesn't
-  matter which port Vite/Expo happen to pick for the doctor panel, admin
-  panel, or web preview. `CORS_ORIGINS` in `.env` is only needed for
-  non-localhost origins once you deploy.
-- Confirmed working dependency versions as of this build: Expo SDK
-  `54.0.36`, React `19.1.0`, React Native `0.81.5`. If `npx expo install
-  --fix` ever suggests different versions later, that's expected — Expo
-  SDKs get patched over time; just follow its suggestions.
+Clinic Admins can manage their clinic settings, doctors, appointments, and availability, and review their patients, payments, and booking permissions. Doctors can view assigned encounters and patients, manage availability, cancel upcoming appointments, and issue prescriptions. Dashboard metrics use the visible API results for the selected clinic and reporting month. Patient checkout and new appointment booking use the patient API workflow.
+
+The header supports **Light**, **Dark**, and **System** preferences. Press **Ctrl+K** or **⌘K** to search the current workspace. Account settings include a password change that verifies the current password first.
+
+The [workspace reporting migration](supabase/migrations/20261122000700_workspace_reporting.sql) adds an aggregate of verified appointment booking fees for Super Admins and an authorized directory for Clinic Admins. Individual payment rows remain clinic-scoped. Subscription management covers platform records. Razorpay-linked plans are read-only in the portal, and subscription revenue needs a billing ledger. Doctors can enter and review medical notes for their assigned encounters.
+
+Run `npm run build` to type-check and build the production bundle.
+
+### Expo patient app
+
+```powershell
+cd mobile
+Copy-Item .env.example .env
+npm ci
+npm start
+```
+
+Open the app in Expo Go for SDK 58. With a configured Android emulator, press `a` in the Expo terminal. With an iOS simulator on macOS, press `i`. On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`.
+
+The [patient app guide](mobile/README.md) covers device networking, migration setup, Expo Go, and native Razorpay, voice, and push configuration.

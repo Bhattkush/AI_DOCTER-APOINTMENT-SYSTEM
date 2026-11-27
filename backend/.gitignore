@@ -1,15 +1,6 @@
-# Python
-__pycache__/
-*.pyc
 .venv/
-venv/
-.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
 
-# Node
-node_modules/
-dist/
-.expo/
-.expo-shared/
-
-# OS
-.DS_Store

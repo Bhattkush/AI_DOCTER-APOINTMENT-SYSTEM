@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "MediConnect AI",
+    "slug": "mediconnect-ai",
+    "scheme": "mediconnect-patient",
+    "version": "0.1.0",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "orientation": "portrait",
+    "icon": "./assets/brand-mark.png",
+    "backgroundColor": "#F4F8FB",
+    "ios": {
+      "bundleIdentifier": "com.mediconnectai.patient",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.mediconnectai.patient",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand-mark.png",
+        "backgroundColor": "#102C48"
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow MediConnect AI to record a short voice search."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/brand-mark.png",
+          "imageWidth": 128,
+          "backgroundColor": "#102C48"
+        }
+      ],
+      ["expo-notifications", { "defaultChannel": "updates" }]
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f7fa" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        let preference;
+        try { preference = localStorage.getItem('mediconnect.theme'); } catch {}
+        const dark = preference === 'dark' || (preference !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#10151e' : '#f5f7fa';
+      })();
+    </script>
+    <style>html{background:#f5f7fa}html[data-theme="dark"]{background:#10151e}</style>
+    <meta name="description" content="The MediConnect AI workspace for care teams and clinic administrators." />
+    <title>MediConnect AI | Clinical Workspace</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
